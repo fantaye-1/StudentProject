@@ -12,8 +12,16 @@ import com.cognixia.jump.jdbc.connection.ConnectionManagerProperties;
 
 public class DepartmentDAOImp implements DepartmentDAO{
 
-	// Connection attribute to make access to DB easier
-	private Connection conn = ConnectionManagerProperties.getConnection();
+	private final Connection conn;
+
+	public DepartmentDAOImp() {
+		this(ConnectionManagerProperties.getConnection());
+	}
+
+	// lets tests (or callers) supply their own connection
+	public DepartmentDAOImp(Connection conn) {
+		this.conn = conn;
+	}
 	
 	@Override
 	public List<Department> getAllDepartments() {
@@ -22,22 +30,13 @@ public class DepartmentDAOImp implements DepartmentDAO{
 		
 		// find all Departments
 		try(Statement stmt = conn.createStatement();
-				ResultSet rs = stmt.executeQuery("select * from department");) {
+				ResultSet rs = stmt.executeQuery("select * from department")) {
 			
 			while(rs.next()) {
-				
-				int id = rs.getInt(1);
-				String name = rs.getString(2);
-				String phone = rs.getString(3);
-				
-				// add to List
-				Department dept = new Department(id, name, phone);
-				deptList.add(dept);
+				deptList.add(toDepartment(rs));
 			}
-			rs.close();
 			
 		} catch (SQLException e) {
-			// TODO Auto-generated catch block
 			e.printStackTrace();
 		}
 		return deptList;
@@ -46,74 +45,42 @@ public class DepartmentDAOImp implements DepartmentDAO{
 	@Override
 	public Department getDepartmentById(int id) {
 		
-		Department dept = null;
-		// write query with spaces for params and pass to a PS
-		try(PreparedStatement pstmt = conn.prepareStatement("select * from department where dept_id = ?");) {
+		try(PreparedStatement pstmt = conn.prepareStatement("select * from department where dept_id = ?")) {
 			
-			// set the params
 			pstmt.setInt(1, id);
-			// run the query w/ the PS
-			ResultSet rs = pstmt.executeQuery();
-			
-			if(rs.next()) {
-				int deptId = rs.getInt(1);
-				String name = rs.getString(2);
-				String phone = rs.getString(3);
-				
-				dept = new Department(deptId, name, phone);
-			}
-			rs.close();
+			return findOne(pstmt);
 			
 		}catch(SQLException e) {
 			e.printStackTrace();
 		}
-		return dept;
+		return null;
 	}
 
 	@Override
 	public Department getDepartmentByName(String name) {
 		
-		Department dept = null;
-		// write query with spaces for params and pass to a PS
-		try(PreparedStatement pstmt = conn.prepareStatement("select * from department where dept_name = ?");) {
+		try(PreparedStatement pstmt = conn.prepareStatement("select * from department where dept_name = ?")) {
 			
-			// set the params
 			pstmt.setString(1, name);
-			// run the query w/ the PS
-			ResultSet rs = pstmt.executeQuery();
-			
-			if(rs.next()) {
-				int id = rs.getInt(1);
-				String deptName = rs.getString(2);
-				String phone = rs.getString(3);
-				
-				dept = new Department(id, deptName, phone);
-			}
-			rs.close();
+			return findOne(pstmt);
 			
 		}catch(SQLException e) {
 			e.printStackTrace();
 		}
-		return dept;
+		return null;
 	}
 
 	@Override
 	public boolean addDepartment(Department dept) {
 		
-		try {
-			PreparedStatement pstmt = conn.prepareStatement("insert into department values(?,?,?)");
+		try(PreparedStatement pstmt = conn.prepareStatement("insert into department values(?,?,?)")) {
 			pstmt.setInt(1, dept.getId());
 			pstmt.setString(2, dept.getName());
 			pstmt.setString(3, dept.getPhone());
 			
-			int insert = pstmt.executeUpdate();
-			if(insert > 0) {
-				return true;
-			}
-			
+			return pstmt.executeUpdate() > 0;
 			
 		} catch (SQLException e) {
-			// TODO Auto-generated catch block
 			e.printStackTrace();
 		}
 		
@@ -123,14 +90,11 @@ public class DepartmentDAOImp implements DepartmentDAO{
 	@Override
 	public boolean deleteDepartment(int id) {
 		
-		try(PreparedStatement pstmt = conn.prepareStatement("delete from department where dept_id = ?");){
+		try(PreparedStatement pstmt = conn.prepareStatement("delete from department where dept_id = ?")){
 			
 			pstmt.setInt(1, id);
 			// should return num rows deleted
-			int deleted = pstmt.executeUpdate();
-			if(deleted > 0) {
-				return true;
-			}
+			return pstmt.executeUpdate() > 0;
 		}catch(SQLException e) {
 			e.printStackTrace();
 		}
@@ -140,18 +104,13 @@ public class DepartmentDAOImp implements DepartmentDAO{
 	@Override
 	public boolean updateDepartment(Department dept) {
 		
-		//update department set dept_name = ?, dept_phone = ? where dept_id = ?
-		try(PreparedStatement pstmt = conn.prepareStatement("update department set dept_name = ?, dept_phone = ? where dept_id = ?");){
+		try(PreparedStatement pstmt = conn.prepareStatement("update department set dept_name = ?, dept_phone = ? where dept_id = ?")){
 			
 			pstmt.setString(1, dept.getName());
 			pstmt.setString(2, dept.getPhone());
 			pstmt.setInt(3, dept.getId());
 			
-			int update = pstmt.executeUpdate();
-			
-			if(update > 0) {
-				return true;
-			}
+			return pstmt.executeUpdate() > 0;
 			
 		}catch(SQLException e) {
 			e.printStackTrace();
@@ -162,16 +121,12 @@ public class DepartmentDAOImp implements DepartmentDAO{
 	@Override
 	public boolean updateDepartmentName(int id, String name) {
 		try (PreparedStatement pstmt = conn
-				.prepareStatement("update department set dept_name = ? where dept_id = ?");) {
+				.prepareStatement("update department set dept_name = ? where dept_id = ?")) {
 
 			pstmt.setString(1, name);
 			pstmt.setInt(2, id);
 
-			int update = pstmt.executeUpdate();
-
-			if (update > 0) {
-				return true;
-			}
+			return pstmt.executeUpdate() > 0;
 
 		} catch (SQLException e) {
 			e.printStackTrace();
@@ -179,5 +134,14 @@ public class DepartmentDAOImp implements DepartmentDAO{
 		return false;
 	}
 
-	
+	// runs a query expected to match at most one row; the ResultSet is always closed
+	private Department findOne(PreparedStatement pstmt) throws SQLException {
+		try (ResultSet rs = pstmt.executeQuery()) {
+			return rs.next() ? toDepartment(rs) : null;
+		}
+	}
+
+	private Department toDepartment(ResultSet rs) throws SQLException {
+		return new Department(rs.getInt(1), rs.getString(2), rs.getString(3));
+	}
 }
