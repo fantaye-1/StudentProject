@@ -16,6 +16,10 @@ import com.cognixia.jump.jdbc.dao.DepartmentDAOImp;
 public class StudentDAOImp implements StudentDAO {
 
 	private final Connection conn;
+	// address and department lookups share this DAO's connection instead of
+	// opening the global MySQL connection (which ignored a connection passed in)
+	private final AddressDAO addressDAO;
+	private final DepartmentDAO departmentDAO;
 
 	public StudentDAOImp() {
 		this(ConnectionManagerProperties.getConnection());
@@ -24,44 +28,22 @@ public class StudentDAOImp implements StudentDAO {
 	// lets tests (or callers) supply their own connection
 	public StudentDAOImp(Connection conn) {
 		this.conn = conn;
+		this.addressDAO = new AddressDAOImp(conn);
+		this.departmentDAO = new DepartmentDAOImp(conn);
 	}
-	
+
 	// Abrham
 	@Override
 	public List<Student> getAllStudents() {
 		List<Student> studentList = new ArrayList<>();
 
-		// find all students
-		try (Statement stmt = conn.createStatement(); ResultSet rs = stmt.executeQuery("select * from Student");) {
+		try (Statement stmt = conn.createStatement(); ResultSet rs = stmt.executeQuery("select * from Student")) {
 
 			while (rs.next()) {
-
-				int id = rs.getInt(1);
-				String firstName = rs.getString(2);
-				String lastName = rs.getString(3);
-				String gender = rs.getString(4);
-				Date dob = rs.getDate(5);
-				int credits = rs.getInt(6);
-				int address_id = rs.getInt(7);
-				// TODO need to call the address get address method for @AddressDAOImp AND
-				// change the null
-				AddressDAO address = new AddressDAOImp();
-				// address.getAddressById(address_id);
-
-				int dep = rs.getInt(8);
-				// TODO need to call the department get department method for @departmentDAOImp
-				// AND change the null
-				DepartmentDAO depa = new DepartmentDAOImp();
-				depa.getDepartmentById(dep);
-				// add to list
-				Student std = new Student(id, firstName, lastName, gender, dob, credits,
-						address.getAddressById(address_id), depa.getDepartmentById(dep));
-				studentList.add(std);
-
+				studentList.add(toStudent(rs));
 			}
 
 		} catch (SQLException e) {
-
 			e.printStackTrace();
 		}
 
@@ -71,40 +53,38 @@ public class StudentDAOImp implements StudentDAO {
 	// Abrham
 	@Override
 	public Student getStudentById(int std_id) {
-		Student std = null;
 
-		// select * from department where dept_id = ?
 		try (PreparedStatement sstmt = conn.prepareStatement("select * from student where student_id = ?")) {
 
 			sstmt.setInt(1, std_id);
 
-			ResultSet rs = sstmt.executeQuery();
-
-			if (rs.next()) {
-
-				int id = rs.getInt(1);
-				String firstName = rs.getString(2);
-				String lastName = rs.getString(3);
-				String gender = rs.getString(4);
-				Date dob = rs.getDate(5);
-				int credits = rs.getInt(6);
-				int address_id = rs.getInt(7);
-				AddressDAO address = new AddressDAOImp();
-				// address.getAddressById(address_id);
-				int dep = rs.getInt(8);
-				DepartmentDAO depa = new DepartmentDAOImp();
-				// depa.getDepartmentByID(dep);
-
-				std = new Student(id, firstName, lastName, gender, dob, credits, address.getAddressById(address_id),
-						depa.getDepartmentById(dep));
-
+			// the result set used to be left open
+			try (ResultSet rs = sstmt.executeQuery()) {
+				if (rs.next()) {
+					return toStudent(rs);
+				}
 			}
 
 		} catch (SQLException e) {
 			e.printStackTrace();
 		}
 
-		return std;
+		return null;
+	}
+
+	// builds a Student from the current row, looking up its address and department once each
+	private Student toStudent(ResultSet rs) throws SQLException {
+		int id = rs.getInt(1);
+		String firstName = rs.getString(2);
+		String lastName = rs.getString(3);
+		String gender = rs.getString(4);
+		Date dob = rs.getDate(5);
+		int credits = rs.getInt(6);
+		int addressId = rs.getInt(7);
+		int deptId = rs.getInt(8);
+
+		return new Student(id, firstName, lastName, gender, dob, credits,
+				addressDAO.getAddressById(addressId), departmentDAO.getDepartmentById(deptId));
 	}
 
 	@Override
