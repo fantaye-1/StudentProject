@@ -2,6 +2,8 @@ package com.cognixia.jump.jdbc.project;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Connection;
@@ -10,6 +12,7 @@ import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.List;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,6 +30,14 @@ class StudentDAOImpTest {
 		conn = DriverManager.getConnection("jdbc:h2:mem:student;MODE=MySQL;DB_CLOSE_DELAY=-1");
 		try (Statement st = conn.createStatement()) {
 			st.execute("drop table if exists student");
+			st.execute("drop table if exists address");
+			st.execute("drop table if exists department");
+			st.execute("create table address (address_id int primary key, street varchar(100), "
+					+ "city varchar(50), state varchar(2), zip_code varchar(10))");
+			st.execute("create table department (dept_id int primary key, dept_name varchar(50), "
+					+ "dept_phone varchar(20))");
+			st.execute("insert into address values (3, '123 Main St', 'Dayton', 'OH', '45402')");
+			st.execute("insert into department values (5, 'Computer Science', '555-0100')");
 			st.execute("create table student (student_id int primary key, first_name varchar(50), "
 					+ "last_name varchar(50), gender varchar(1), date_of_birth date, credits int, "
 					+ "address_id int, dept_id int)");
@@ -88,5 +99,41 @@ class StudentDAOImpTest {
 
 		assertTrue(dao.deleteStudent(1));
 		assertFalse(dao.deleteStudent(1));
+	}
+
+	@Test
+	void getStudentByIdLoadsAddressAndDepartmentFromTheSameConnection() {
+		dao.addStudent(student(1, "Abrham", 30));
+
+		Student found = dao.getStudentById(1);
+
+		assertNotNull(found);
+		assertEquals("Abrham", found.getFirstName());
+		assertEquals(30, found.getCredits());
+		assertEquals(Date.valueOf("2000-01-15"), found.getDob());
+		assertNotNull(found.getAddress());
+		assertEquals("Dayton", found.getAddress().getCity());
+		assertEquals("45402", found.getAddress().getZip());
+		assertNotNull(found.getDept());
+		assertEquals("Computer Science", found.getDept().getName());
+	}
+
+	@Test
+	void getStudentByIdReturnsNullWhenMissing() {
+		assertNull(dao.getStudentById(99));
+	}
+
+	@Test
+	void getAllStudentsReturnsEveryStudentWithTheirAddressAndDepartment() {
+		dao.addStudent(student(1, "Abrham", 30));
+		dao.addStudent(student(2, "Tara", 20));
+
+		List<Student> all = dao.getAllStudents();
+
+		assertEquals(2, all.size());
+		for (Student s : all) {
+			assertEquals("OH", s.getAddress().getState());
+			assertEquals(5, s.getDept().getId());
+		}
 	}
 }
