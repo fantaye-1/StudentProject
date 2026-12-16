@@ -1,6 +1,8 @@
 package com.cognixia.jump.jdbc.project;
 import java.sql.Date;
 import java.util.List;
+import java.util.NoSuchElementException;
+import java.util.OptionalInt;
 import java.util.Scanner;
 
 import com.cognixia.jump.jdbc.dao.Department;
@@ -13,20 +15,59 @@ public class MainMenu {
 		// Where to put Scanner open and close is tricky (I may need to use a while loop instead of recalling method)
 		// I'll start by opening and closing inside main and passing it to runScenario
 		// I don't know if Scanner is OK like this but it's working
+		// one Scanner and a loop: calling main() again opened a new Scanner on System.in
+		// each time, and next() left the newline behind so the menu read an empty choice
 		Scanner input = new Scanner(System.in);
-		runScenario(input);
-		
+		do {
+			runScenario(input);
+		} while (askToContinue(input));
+
+		System.out.println("Thank you. Goodbye.");
+		input.close();
+	}
+
+	// asks whether to show the menu again; anything other than Y (or no more input) means no
+	static boolean askToContinue(Scanner input) {
 		System.out.println("Would you like to go back to main menu? Y or N");
-		String answer = input.next();
-		
-		if(answer.equalsIgnoreCase("Y")) {
-			main(args);
-		}else {
-			System.out.println("Thank you. Goodbye.");
-			input.close();
-			System.exit(0);
+		return input.hasNextLine() && input.nextLine().trim().equalsIgnoreCase("Y");
+	}
+
+	// reads a whole line and keeps asking until it is a whole number;
+	// empty when the input runs out (instead of NumberFormatException / InputMismatchException)
+	static OptionalInt readInt(Scanner input, String prompt) {
+		System.out.println(prompt);
+		while (input.hasNextLine()) {
+			String line = input.nextLine().trim();
+			try {
+				return OptionalInt.of(Integer.parseInt(line));
+			} catch (NumberFormatException e) {
+				System.out.println("Please enter a whole number:");
+			}
 		}
-		
+		return OptionalInt.empty();
+	}
+
+	// reads a YYYY-MM-DD date, asking again on a bad format; null when the input runs out
+	static Date readDate(Scanner input, String prompt) {
+		System.out.println(prompt);
+		while (input.hasNextLine()) {
+			String line = input.nextLine().trim();
+			try {
+				return Date.valueOf(line);
+			} catch (IllegalArgumentException e) {
+				System.out.println("Please enter the date as YYYY-MM-DD:");
+			}
+		}
+		return null;
+	}
+
+	// reads one line, or an empty string when the input runs out
+	static String readLine(Scanner input) {
+		try {
+			return input.nextLine().trim();
+		} catch (NoSuchElementException e) {
+			return "";
+		}
 	}
 	
 	public static void runScenario(Scanner input) {
@@ -40,7 +81,7 @@ public class MainMenu {
 		
 		System.out.println("What would you like to do? Select option below:");
 		System.out.println("1) Get all students \t2) Find a student \t3) Add a new student\t 4) Update a student\t5) Remove a student");
-		String choice = input.nextLine();
+		String choice = readLine(input);
 		
 		switch(choice) {
 			case "1":
@@ -58,6 +99,8 @@ public class MainMenu {
 			case "5":
 				displayDeleteAStudent(input);
 				break;
+			default:
+				System.out.println("\"" + choice + "\" is not an option. Please choose 1-5.");
 		}
 	}
 	
@@ -81,20 +124,19 @@ public class MainMenu {
 	// Larkin
 	public static void displayFindAStudent(Scanner input){
 		
-		System.out.println("Enter ID to find student:");
-
-		// don't call this student, call id or studentId -TK
-		// best to take input as a string and then parse to an integer-
-		// it needs to be an integer to use getStudentById
-		//String student = input.nextLine();
-		String studentIdStr = input.nextLine();
-		int studentId = Integer.parseInt(studentIdStr);
+		OptionalInt studentId = readInt(input, "Enter ID to find student:");
+		if (studentId.isEmpty()) {
+			return;
+		}
 		// you have to have this line of code to use any methods from student DAO
 		StudentDAOImp studentDao = new StudentDAOImp();
-		Student displayStudent = studentDao.getStudentById(studentId);
-		
+		Student displayStudent = studentDao.getStudentById(studentId.getAsInt());
 
-		System.out.println("Information on " + displayStudent + ":\n");			
+		if (displayStudent == null) {
+			System.out.println("No student found with ID " + studentId.getAsInt());
+			return;
+		}
+		System.out.println("Information on student " + studentId.getAsInt() + ":\n");
 		System.out.println(displayStudent);
 	
 	}
@@ -105,9 +147,17 @@ public class MainMenu {
 		// To add a student, first need to create a new Address object
 		// could be split into methods further (displayNewAddress, displayChooseDepartment, etc.)
 		Address newAddress = displayAddAnAddress(input);
+		if (newAddress == null) {
+			System.out.println("Error: the address could not be saved, so the student was not added");
+			return;
+		}
 		
 		// Also need to assign the new student to a department
 		Department studentDept = displayChooseDepartment(input);
+		if (studentDept == null) {
+			System.out.println("Error: no department with that ID, so the student was not added");
+			return;
+		}
 		
 		// now can take rest of input for new student
 		System.out.println("Enter student first name:");
@@ -116,14 +166,13 @@ public class MainMenu {
 		String lastName = input.nextLine().trim();
 		System.out.println("Enter student gender (M or F):");
 		String gender = input.nextLine();
-		System.out.println("Enter student date of birth (YYYY-MM-DD):");
-		String dobStr = input.nextLine().trim();
-		Date dob = Date.valueOf(dobStr);
-		System.out.println("Enter number of student credits:");
-		String credStr = input.nextLine().trim();
-		int credits = Integer.parseInt(credStr);
+		Date dob = readDate(input, "Enter student date of birth (YYYY-MM-DD):");
+		OptionalInt credits = readInt(input, "Enter number of student credits:");
+		if (dob == null || credits.isEmpty()) {
+			return;
+		}
 		
-		Student newStudent = new Student(0, firstName, lastName, gender, dob, credits, newAddress, studentDept);
+		Student newStudent = new Student(0, firstName, lastName, gender, dob, credits.getAsInt(), newAddress, studentDept);
 		
 		StudentDAOImp studentDao = new StudentDAOImp();
 		boolean added = studentDao.addStudent(newStudent);
@@ -140,15 +189,21 @@ public class MainMenu {
 		
 		System.out.println("------updating students--------");
 		// ask the id
-		System.out.println("Enter the Student Id");
-		int std_id = input.nextInt();
-		// added: new line b/c of issues w/ nextInt() -TK
-		input.nextLine();
+		OptionalInt studentId = readInt(input, "Enter the Student Id");
+		if (studentId.isEmpty()) {
+			return;
+		}
+		int std_id = studentId.getAsInt();
 		// TODO chek the id is between 1000
 		// checkStudentId(std_id,input);
 		// get the updated student info
 		StudentDAOImp student = new StudentDAOImp();
 		Student old_std = student.getStudentById(std_id);// use it to desplay
+		// stop before asking for new values (this used to end in a NullPointerException)
+		if (old_std == null) {
+			System.out.println("No student found with ID " + std_id);
+			return;
+		}
 		// TODO ask all the data they want to change
 		System.out.println("Enter new student First name:");
 		String firstName = input.nextLine();
@@ -166,10 +221,11 @@ public class MainMenu {
 		// System.out.println("Enter new student Date of birth:");
 		// Date dob =input. ;
 
-		System.out.println("Enter new student credits:");
-		int credits = input.nextInt();
-		// nextInt() causes issues before nextLine(); adding another line -TK
-		input.nextLine();
+		OptionalInt newCredits = readInt(input, "Enter new student credits:");
+		if (newCredits.isEmpty()) {
+			return;
+		}
+		int credits = newCredits.getAsInt();
 
 		System.out.println("-----Enter new student Address:-----");
 
@@ -227,14 +283,16 @@ public class MainMenu {
 		
 		// get id from user
 		System.out.println("------- Deleting Student---------");
-		System.out.println("Enter the Student Id: ");
-
-		int std_id = input.nextInt();
+		// reads the whole line: nextInt() left the newline, so the next menu choice read as empty
+		OptionalInt studentId = readInt(input, "Enter the Student Id: ");
+		if (studentId.isEmpty()) {
+			return;
+		}
 		// TODO chek the id is between 1000
 
 		// get the updated student info and call delete method.
 		StudentDAOImp student = new StudentDAOImp();
-		boolean delt_std = student.deleteStudent(std_id);
+		boolean delt_std = student.deleteStudent(studentId.getAsInt());
 
 		if (delt_std) {
 			System.out.println("Sucess fully deleted");
@@ -284,11 +342,12 @@ public class MainMenu {
 		for(Department dept : deptDao.getAllDepartments()) {
 			System.out.println(dept);
 		}
-		System.out.println("(Enter department id:)\n");
-		String deptIdStr = input.nextLine().trim();
-		int deptId = Integer.parseInt(deptIdStr);
-		Department studentDept = deptDao.getDepartmentById(deptId);
-		return studentDept;
+		OptionalInt deptId = readInt(input, "(Enter department id:)\n");
+		if (deptId.isEmpty()) {
+			return null;
+		}
+		// null when there is no department with that id
+		return deptDao.getDepartmentById(deptId.getAsInt());
 	}
 
 }
